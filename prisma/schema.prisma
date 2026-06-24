@@ -1,0 +1,221 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ExpenseCycle {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+model User {
+  id            String          @id @default(uuid()) @db.Uuid
+  email         String          @unique @db.VarChar(320)
+  passwordHash  String          @map("password_hash")
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+  refreshTokens RefreshToken[]
+  persons       Person[]
+  assetTypes    AssetType[]
+  assets        Asset[]
+  liabilityTypes LiabilityType[]
+  liabilities   Liability[]
+  expenses      Expense[]
+  snapshots     Snapshot[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  deviceName String?  @map("device_name") @db.VarChar(200)
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Person {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  name      String    @db.VarChar(200)
+  enabled   Boolean   @default(true)
+  version   Int       @default(1)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assets    Asset[]
+  liabilities Liability[]
+  expenses  Expense[]
+
+  @@index([userId, updatedAt])
+  @@map("persons")
+}
+
+model AssetType {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  code      String    @db.VarChar(50)
+  label     String    @db.VarChar(100)
+  enabled   Boolean   @default(true)
+  sortOrder Int       @default(0) @map("sort_order")
+  version   Int       @default(1)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assets    Asset[]
+
+  @@unique([userId, code])
+  @@index([userId, updatedAt])
+  @@map("asset_types")
+}
+
+model Asset {
+  id            String        @id @default(uuid()) @db.Uuid
+  userId        String        @map("user_id") @db.Uuid
+  name          String        @db.VarChar(200)
+  typeId        String        @map("type_id") @db.Uuid
+  amount        Decimal       @db.Decimal(20, 4)
+  currency      String        @default("CNY") @db.VarChar(3)
+  valuationDate DateTime      @map("valuation_date") @db.Date
+  annualRate    Decimal?      @map("annual_rate") @db.Decimal(12, 8)
+  startDate     DateTime?     @map("start_date") @db.Date
+  notes         String?
+  personId      String?       @map("person_id") @db.Uuid
+  version       Int           @default(1)
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+  deletedAt     DateTime?     @map("deleted_at")
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type          AssetType     @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  person        Person?       @relation(fields: [personId], references: [id], onDelete: SetNull)
+  holdings      AssetHolding[]
+  changes       AssetChange[]
+
+  @@index([userId, updatedAt])
+  @@index([userId, deletedAt])
+  @@map("assets")
+}
+
+model AssetHolding {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  assetId   String    @map("asset_id") @db.Uuid
+  name      String    @db.VarChar(200)
+  price     Decimal   @db.Decimal(20, 4)
+  quantity  Decimal   @db.Decimal(24, 8)
+  notes     String?
+  version   Int       @default(1)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+  asset     Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt])
+  @@index([assetId])
+  @@map("asset_holdings")
+}
+
+model AssetChange {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  assetId      String   @map("asset_id") @db.Uuid
+  beforeAmount Decimal  @map("before_amount") @db.Decimal(20, 4)
+  afterAmount  Decimal  @map("after_amount") @db.Decimal(20, 4)
+  notes        String?
+  createdAt    DateTime @default(now()) @map("created_at")
+  asset        Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([assetId])
+  @@map("asset_changes")
+}
+
+model LiabilityType {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  code      String    @db.VarChar(50)
+  label     String    @db.VarChar(100)
+  enabled   Boolean   @default(true)
+  sortOrder Int       @default(0) @map("sort_order")
+  version   Int       @default(1)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  liabilities Liability[]
+
+  @@unique([userId, code])
+  @@index([userId, updatedAt])
+  @@map("liability_types")
+}
+
+model Liability {
+  id           String        @id @default(uuid()) @db.Uuid
+  userId       String        @map("user_id") @db.Uuid
+  name         String        @db.VarChar(200)
+  typeId       String        @map("type_id") @db.Uuid
+  amount       Decimal       @db.Decimal(20, 4)
+  interestRate Decimal?      @map("interest_rate") @db.Decimal(12, 8)
+  dueDate      DateTime?     @map("due_date") @db.Date
+  currency     String        @default("CNY") @db.VarChar(3)
+  notes        String?
+  personId     String?       @map("person_id") @db.Uuid
+  version      Int           @default(1)
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  deletedAt    DateTime?     @map("deleted_at")
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type         LiabilityType @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  person       Person?       @relation(fields: [personId], references: [id], onDelete: SetNull)
+
+  @@index([userId, updatedAt])
+  @@map("liabilities")
+}
+
+model Expense {
+  id        String       @id @default(uuid()) @db.Uuid
+  userId    String       @map("user_id") @db.Uuid
+  name      String       @db.VarChar(200)
+  amount    Decimal      @db.Decimal(20, 4)
+  cycle     ExpenseCycle
+  personId  String       @map("person_id") @db.Uuid
+  date      DateTime     @db.Date
+  notes     String?
+  version   Int          @default(1)
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+  deletedAt DateTime?    @map("deleted_at")
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  person    Person       @relation(fields: [personId], references: [id], onDelete: Restrict)
+
+  @@index([userId, updatedAt])
+  @@map("expenses")
+}
+
+model Snapshot {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  totalAssets      Decimal  @map("total_assets") @db.Decimal(20, 4)
+  totalLiabilities Decimal  @map("total_liabilities") @db.Decimal(20, 4)
+  netWorth         Decimal  @map("net_worth") @db.Decimal(20, 4)
+  currency         String   @default("CNY") @db.VarChar(3)
+  createdAt        DateTime @default(now()) @map("created_at")
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("snapshots")
+}
