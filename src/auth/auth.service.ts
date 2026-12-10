@@ -5,15 +5,23 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
-import { hash, verify } from "argon2";
+import { hash } from "argon2";
 import { createHash, randomBytes } from "node:crypto";
 import { PrismaService } from "../database/prisma.service";
 
-export interface AuthInput {
+export interface RegisterInput {
   email: string;
   password: string;
   deviceName?: string;
 }
+
+export interface LoginInput {
+  email: string;
+  deviceName?: string;
+}
+
+// 无密码登录时用于填充非空 password_hash 字段的占位值，不会参与任何校验。
+const PASSWORDLESS_PLACEHOLDER = "passwordless";
 
 export interface AuthResult {
   user: { id: string; email: string };
@@ -48,17 +56,31 @@ export class AuthService {
     private readonly config: ConfigService,
   ) {}
 
-  async register(input: AuthInput): Promise<AuthResult> {
+  async register(input: RegisterInput): Promise<AuthResult> {
     const email = this.normalizeEmail(input.email);
     const existing = await this.prisma.user.findUnique({ where: { email } });
     if (existing) {
       throw new ConflictException("Email is already registered");
     }
 
-    const user = await this.prisma.user.create({
+    const user = await this.createUser(email, await hash(input.password));
+    return this.issueSession(user, input.deviceName);
+  }
+
+  async login(input: LoginInput): Promise<AuthResult> {
+    const email = this.normalizeEmail(input.email);
+    const user =
+      (await this.prisma.user.findUnique({ where: { email } })) ??
+      (await this.createUser(email, PASSWORDLESS_PLACEHOLDER));
+
+    return this.issueSession(user, input.deviceName);
+  }
+
+  private async createUser(email: string, passwordHash: string) {
+    return this.prisma.user.create({
       data: {
         email,
-        passwordHash: await hash(input.password),
+        passwordHash,
         assetTypes: {
           create: DEFAULT_ASSET_TYPES.map(([code, label], sortOrder) => ({
             code,
@@ -75,21 +97,6 @@ export class AuthService {
         },
       },
     });
-
-    return this.issueSession(user, input.deviceName);
-  }
-
-  async login(input: AuthInput): Promise<AuthResult> {
-    const email = this.normalizeEmail(input.email);
-    const user = await this.prisma.user.findUnique({ where: { email } });
-    if (
-      !user ||
-      !(await this.passwordMatches(user.passwordHash, input.password))
-    ) {
-      throw new UnauthorizedException("Invalid email or password");
-    }
-
-    return this.issueSession(user, input.deviceName);
   }
 
   async refresh(refreshToken: string): Promise<AuthResult> {
@@ -121,17 +128,6 @@ export class AuthService {
 
   private normalizeEmail(email: string): string {
     return email.trim().toLowerCase();
-  }
-
-  private async passwordMatches(
-    passwordHash: string,
-    password: string,
-  ): Promise<boolean> {
-    try {
-      return await verify(passwordHash, password);
-    } catch {
-      return false;
-    }
   }
 
   private async issueSession(

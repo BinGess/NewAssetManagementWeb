@@ -1,4 +1,4 @@
-import { ConflictException, UnauthorizedException } from "@nestjs/common";
+import { ConflictException } from "@nestjs/common";
 import { verify } from "argon2";
 import { AuthService } from "./auth.service";
 
@@ -80,40 +80,57 @@ describe("AuthService", () => {
     expect(prisma.user.create).not.toHaveBeenCalled();
   });
 
-  it("rejects login with an invalid password", async () => {
+  it("creates an account and session when logging in with an unknown email", async () => {
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.create.mockImplementation(async ({ data }) => ({
+      id: "user-new",
+      email: data.email,
+      passwordHash: data.passwordHash,
+    }));
+
+    const result = await service.login({
+      email: "  Wife@Example.COM ",
+      deviceName: "Wife Android",
+    });
+
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({
+      where: { email: "wife@example.com" },
+    });
+    const created = prisma.user.create.mock.calls[0][0].data;
+    expect(created.email).toBe("wife@example.com");
+    expect(created.assetTypes.create).toHaveLength(8);
+    expect(created.liabilityTypes.create).toHaveLength(5);
+    expect(result.user).toEqual({ id: "user-new", email: "wife@example.com" });
+    expect(result.accessToken).toBe("access:user-new:wife@example.com");
+    expect(result.refreshToken).toEqual(expect.any(String));
+  });
+
+  it("reuses the existing account when logging in with a known email", async () => {
     prisma.user.findUnique.mockResolvedValue({
       id: "user-1",
       email: "family@example.com",
-      passwordHash:
-        "$argon2id$v=19$m=65536,t=3,p=4$aW52YWxpZA$JQWw6QOViBvSTOv1O0kDjqQj63+dyUH3hl6kn9JvvwY",
+      passwordHash: "ignored",
     });
 
-    await expect(
-      service.login({
-        email: "family@example.com",
-        password: "wrong password",
-      }),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
+    const result = await service.login({ email: "family@example.com" });
+
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(result.user).toEqual({ id: "user-1", email: "family@example.com" });
   });
 
   it("creates a different stored refresh token for every device login", async () => {
-    const passwordHash = await import("argon2").then(({ hash }) =>
-      hash("correct horse battery staple"),
-    );
     prisma.user.findUnique.mockResolvedValue({
       id: "user-1",
       email: "family@example.com",
-      passwordHash,
+      passwordHash: "ignored",
     });
 
     const first = await service.login({
       email: "family@example.com",
-      password: "correct horse battery staple",
       deviceName: "Alice iPhone",
     });
     const second = await service.login({
       email: "family@example.com",
-      password: "correct horse battery staple",
       deviceName: "Bob Android",
     });
 
